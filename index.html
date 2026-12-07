@@ -1,0 +1,831 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nuestro Obrador — Gestión y Costos (Nube)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            crema: '#FDF8F2',
+            harina: '#F5EBE0',
+            trigo: '#E3D5CA',
+            canela: '#A47148',
+            horno: '#6F4E37',
+            tostado: '#3E2723',
+            papelon: '#8D5524',
+            verdeHoja: '#2E7D32'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background-color: #FDF8F2; color: #3E2723; font-family: system-ui, -apple-system, sans-serif; }
+    .tab-active { border-bottom: 3px solid #6F4E37; color: #6F4E37; font-weight: 700; }
+    .card { background: #FFFFFF; border: 1px solid #E3D5CA; border-radius: 14px; box-shadow: 0 2px 8px rgba(62, 39, 35, 0.05); }
+    input, select, textarea { border: 1px solid #D5C3B3; border-radius: 8px; padding: 0.5rem 0.75rem; background: #FFFDFB; }
+    input:focus, select:focus { outline: none; border-color: #8D5524; box-shadow: 0 0 0 2px rgba(141, 85, 36, 0.15); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra Superior -->
+  <header class="bg-tostado text-crema shadow-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl">🥖</span>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-lg leading-tight tracking-wide">Nuestro Obrador</h1>
+            <span id="syncBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-600 text-white font-semibold">Conectando...</span>
+          </div>
+          <p class="text-xs text-trigo">Sincronización en la nube • Venezuela</p>
+        </div>
+      </div>
+
+      <!-- Widget Tasa BCV -->
+      <div class="flex flex-wrap items-center gap-2 bg-horno/80 px-3 py-2 rounded-xl border border-canela/40">
+        <div class="text-xs">
+          <div class="flex items-center gap-1.5">
+            <span class="font-semibold text-amber-200">Tasa BCV:</span>
+            <span id="bcvStatus" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+          </div>
+          <div class="flex items-center gap-1 mt-0.5">
+            <span class="text-sm font-bold">Bs.</span>
+            <input type="number" step="0.01" id="bcvRateInput" class="w-24 text-tostado font-bold text-sm py-0.5 px-1.5 bg-crema" />
+            <button onclick="fetchBCVRate(true)" title="Actualizar desde BCV" class="bg-papelon hover:bg-amber-800 text-white text-xs px-2 py-1 rounded-md transition">
+              ↻ BCV
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navegación -->
+    <nav class="bg-harina text-tostado border-b border-trigo">
+      <div class="max-w-6xl mx-auto px-4 flex overflow-x-auto gap-6 text-sm">
+        <button onclick="switchTab('recetas')" id="tab-recetas" class="py-3 whitespace-nowrap tab-active">📖 Recetas y Precios</button>
+        <button onclick="switchTab('inventario')" id="tab-inventario" class="py-3 whitespace-nowrap hover:text-papelon">📦 Inventario Materia Prima</button>
+        <button onclick="switchTab('conversor')" id="tab-conversor" class="py-3 whitespace-nowrap hover:text-papelon">🥄 Conversor sin Balanza</button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Contenido Principal -->
+  <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
+
+    <!-- ==================== SECCIÓN 1: RECETAS Y PRECIOS ==================== -->
+    <section id="view-recetas" class="space-y-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-tostado">Recetario y Estructura de Precios</h2>
+          <p class="text-sm text-horno">Calcula costos reales al instante y define márgenes para venta al Mayor y al Detal.</p>
+        </div>
+        <button onclick="openRecipeModal()" class="bg-papelon hover:bg-tostado text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2">
+          <span>+ Nueva Receta</span>
+        </button>
+      </div>
+
+      <div id="recipesGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
+    </section>
+
+    <!-- ==================== SECCIÓN 2: INVENTARIO ==================== -->
+    <section id="view-inventario" class="hidden space-y-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-tostado">Inventario de Materia Prima</h2>
+          <p class="text-sm text-horno">Actualiza los costos por kilo, litro o unidad. Las recetas se recalcularán solas.</p>
+        </div>
+        <button onclick="openIngredientModal()" class="bg-papelon hover:bg-tostado text-white font-semibold px-4 py-2 rounded-xl shadow transition">
+          + Agregar Ingrediente
+        </button>
+      </div>
+
+      <div class="card overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-harina text-tostado border-b border-trigo">
+                <th class="p-3 font-bold">Ingrediente</th>
+                <th class="p-3 font-bold">Stock Disponible</th>
+                <th class="p-3 font-bold">Costo Unitario ($)</th>
+                <th class="p-3 font-bold">Costo en Bs. (BCV)</th>
+                <th class="p-3 font-bold text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="inventoryTableBody" class="divide-y divide-trigo/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SECCIÓN 3: CONVERSOR CULINARIO ==================== -->
+    <section id="view-conversor" class="hidden space-y-6">
+      <div>
+        <h2 class="text-xl font-bold text-tostado">Conversor de Medidas Caseras (Sin Balanza)</h2>
+        <p class="text-sm text-horno">Calibrado según el peso real de cada ingrediente de panadería y repostería.</p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="card p-5 space-y-4">
+          <h3 class="font-bold text-base text-papelon border-b border-trigo pb-2">1. Selecciona el Ingrediente y Peso</h3>
+          <div>
+            <label class="block text-xs font-bold uppercase text-horno mb-1">Ingrediente</label>
+            <select id="convIngredient" onchange="calculateConversion()" class="w-full font-medium"></select>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold uppercase text-horno mb-1">Cantidad que pide la receta</label>
+              <input type="number" id="convAmount" value="250" min="0" step="any" oninput="calculateConversion()" class="w-full font-bold text-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold uppercase text-horno mb-1">Unidad</label>
+              <select id="convUnit" onchange="calculateConversion()" class="w-full font-medium h-[46px]">
+                <option value="g">Gramos (g)</option>
+                <option value="kg">Kilogramos (kg)</option>
+                <option value="ml">Mililitros (ml)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-5 bg-harina/40 space-y-4">
+          <h3 class="font-bold text-base text-papelon border-b border-trigo pb-2">2. Equivalencia en Utensilios</h3>
+          <div id="conversionResults" class="grid grid-cols-2 gap-3"></div>
+          <p id="conversionTip" class="text-xs text-horno italic bg-white p-3 rounded-lg border border-trigo"></p>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h3 class="font-bold text-base text-tostado mb-3">Tabla Rápida de Referencia (1 Taza estándar = 240 ml)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead>
+              <tr class="bg-harina border-b border-trigo">
+                <th class="p-2.5">Ingrediente</th>
+                <th class="p-2.5">1 Taza</th>
+                <th class="p-2.5">1 Cucharada (15 ml)</th>
+                <th class="p-2.5">1 Cucharadita (5 ml)</th>
+              </tr>
+            </thead>
+            <tbody id="quickRefTable" class="divide-y divide-trigo/50"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODAL INGREDIENTE ==================== -->
+  <div id="ingredientModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50">
+    <div class="card max-w-md w-full p-6 space-y-4">
+      <div class="flex justify-between items-center border-b border-trigo pb-2">
+        <h3 id="ingModalTitle" class="font-bold text-lg text-tostado">Ingrediente</h3>
+        <button onclick="closeIngredientModal()" class="text-horno hover:text-tostado font-bold text-xl">&times;</button>
+      </div>
+      <input type="hidden" id="ingId" />
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block font-semibold mb-1">Nombre del Ingrediente</label>
+          <input type="text" id="ingName" placeholder="Ej. Harina de Trigo Todo Uso" class="w-full" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold mb-1">Unidad de Compra</label>
+            <select id="ingUnit" class="w-full">
+              <option value="kg">Kilogramo (kg)</option>
+              <option value="l">Litro (L)</option>
+              <option value="und">Unidad (und)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Stock Actual</label>
+            <input type="number" step="0.01" id="ingStock" placeholder="0.00" class="w-full" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold mb-1">Costo por Unidad ($)</label>
+            <input type="number" step="0.01" id="ingCost" placeholder="0.00" class="w-full" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Alerta Stock Mínimo</label>
+            <input type="number" step="0.01" id="ingMinStock" value="1" class="w-full" />
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-trigo">
+        <button onclick="closeIngredientModal()" class="px-4 py-2 rounded-lg border border-trigo text-horno">Cancelar</button>
+        <button onclick="saveIngredient()" class="px-4 py-2 rounded-lg bg-papelon text-white font-semibold hover:bg-tostado">Guardar en Nube</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL RECETA ==================== -->
+  <div id="recipeModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="card max-w-2xl w-full p-6 space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-trigo pb-2">
+        <h3 id="recModalTitle" class="font-bold text-lg text-tostado">Nueva Receta</h3>
+        <button onclick="closeRecipeModal()" class="text-horno hover:text-tostado font-bold text-xl">&times;</button>
+      </div>
+      <input type="hidden" id="recId" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+        <div class="sm:col-span-2">
+          <label class="block font-semibold mb-1">Nombre del Producto</label>
+          <input type="text" id="recName" placeholder="Ej. Pan de Jamón Tradicional" class="w-full" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Rendimiento (Unidades)</label>
+          <input type="number" id="recYield" min="1" value="1" class="w-full" />
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-3 text-sm bg-harina/50 p-3 rounded-xl border border-trigo">
+        <div>
+          <label class="block text-xs font-bold text-horno mb-1">Gastos Indirectos (%)</label>
+          <input type="number" id="recOverhead" value="15" min="0" class="w-full" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-horno mb-1">Ganancia Detal (%)</label>
+          <input type="number" id="recRetailMargin" value="60" min="0" class="w-full" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-horno mb-1">Ganancia Mayor (%)</label>
+          <input type="number" id="recWholesaleMargin" value="35" min="0" class="w-full" />
+        </div>
+      </div>
+      <div class="space-y-2 text-sm">
+        <div class="flex justify-between items-center">
+          <label class="font-bold text-tostado">Ingredientes de la Receta</label>
+          <button type="button" onclick="addRecipeIngredientRow()" class="text-xs bg-tostado text-white px-2.5 py-1 rounded-md hover:bg-papelon">+ Añadir Línea</button>
+        </div>
+        <div id="recipeIngredientsList" class="space-y-2"></div>
+      </div>
+      <div class="text-sm">
+        <label class="block font-semibold mb-1">Notas de Preparación / Horneo</label>
+        <textarea id="recNotes" rows="2" placeholder="Temperatura del horno, tiempo, tips..." class="w-full"></textarea>
+      </div>
+      <div class="flex justify-end gap-2 pt-3 border-t border-trigo">
+        <button onclick="closeRecipeModal()" class="px-4 py-2 rounded-lg border border-trigo text-horno">Cancelar</button>
+        <button onclick="saveRecipe()" class="px-4 py-2 rounded-lg bg-papelon text-white font-semibold hover:bg-tostado">Guardar Receta</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDKs (Modular v10) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAya9qzz3exNUX7xFgqwGfyjK3XRrzPJBU",
+      authDomain: "app-panaderia-e1872.firebaseapp.com",
+      projectId: "app-panaderia-e1872",
+      storageBucket: "app-panaderia-e1872.firebasestorage.app",
+      messagingSenderId: "831334101465",
+      appId: "1:831334101465:web:a61f0d51de679586bba9c8"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const docRef = doc(db, "obrador", "datos_principales");
+
+    const DENSITIES = [
+      { id: 'harina', name: 'Harina de Trigo', cupGrams: 125, tip: 'No presiones la harina en la taza; llénala con cuchara y nivela con un cuchillo.' },
+      { id: 'azucar', name: 'Azúcar Blanca Refinada', cupGrams: 200, tip: 'Se mide al ras sin compactar.' },
+      { id: 'papelon', name: 'Papelón Rallado / Morena', cupGrams: 175, tip: 'Presiona ligeramente en la taza para evitar huecos de aire.' },
+      { id: 'coco', name: 'Coco Rallado Deshidratado', cupGrams: 85, tip: 'Es muy ligero; si es coco fresco húmedo pesa aprox. 110g por taza.' },
+      { id: 'mantequilla', name: 'Mantequilla / Margarina', cupGrams: 225, tip: '1 barra estándar suele traer 100g o 125g (aprox. media taza).' },
+      { id: 'aceite', name: 'Aceite Vegetal / Manteca Derretida', cupGrams: 215, tip: 'Equivale prácticamente al mismo volumen en mililitros.' },
+      { id: 'leche_polvo', name: 'Leche en Polvo', cupGrams: 110, tip: 'Tamizar si tiene grumos antes de medir.' },
+      { id: 'liquidos', name: 'Agua / Leche Líquida / Melao', cupGrams: 240, tip: '1 taza estándar = 240 ml = 16 cucharadas.' },
+      { id: 'levadura', name: 'Levadura Seca Instantánea', cupGrams: 140, tip: '1 cucharada rasa = ~9g | 1 cucharadita rasa = ~3g.' },
+      { id: 'sal', name: 'Sal Fina', cupGrams: 280, tip: '1 cucharadita rasa = ~5g | 1 cucharada rasa = ~15g.' },
+      { id: 'bicarbonato', name: 'Polvo de Hornear / Bicarbonato', cupGrams: 220, tip: '1 cucharadita rasa = ~4.5g.' },
+      { id: 'pasas', name: 'Uvas Pasas / Aceitunas', cupGrams: 150, tip: 'Varía según el tamaño del fruto.' }
+    ];
+
+    const DEFAULT_STATE = {
+      bcvRate: 52.00,
+      ingredients: [
+        { id: 'ing-1', name: 'Harina de Trigo Panadera', unit: 'kg', stock: 10, cost: 1.35, minStock: 2 },
+        { id: 'ing-2', name: 'Jamón Ahumado Rebanado', unit: 'kg', stock: 3, cost: 8.50, minStock: 1 },
+        { id: 'ing-3', name: 'Tocineta Ahumada', unit: 'kg', stock: 1.5, cost: 9.00, minStock: 0.5 },
+        { id: 'ing-4', name: 'Aceitunas Rellenas', unit: 'kg', stock: 1, cost: 6.00, minStock: 0.3 },
+        { id: 'ing-5', name: 'Uvas Pasas', unit: 'kg', stock: 1, cost: 4.50, minStock: 0.3 },
+        { id: 'ing-6', name: 'Mantequilla / Margarina', unit: 'kg', stock: 2, cost: 4.20, minStock: 0.5 },
+        { id: 'ing-7', name: 'Huevos (Cartón 30 und)', unit: 'und', stock: 30, cost: 0.18, minStock: 6 },
+        { id: 'ing-8', name: 'Levadura Seca Instantánea', unit: 'kg', stock: 0.5, cost: 7.50, minStock: 0.1 },
+        { id: 'ing-9', name: 'Papelón en Panela / Rallado', unit: 'kg', stock: 3, cost: 2.20, minStock: 0.5 },
+        { id: 'ing-10', name: 'Coco Rallado', unit: 'kg', stock: 2, cost: 5.50, minStock: 0.5 },
+        { id: 'ing-11', name: 'Azúcar Blanca', unit: 'kg', stock: 5, cost: 1.40, minStock: 1 },
+        { id: 'ing-12', name: 'Sal y Especias (Canela/Clavo)', unit: 'kg', stock: 1, cost: 3.00, minStock: 0.2 }
+      ],
+      recipes: [
+        {
+          id: 'rec-1',
+          name: 'Pan de Jamón Tradicional (Grande)',
+          yield: 2,
+          overheadPct: 18,
+          retailMarginPct: 65,
+          wholesaleMarginPct: 40,
+          notes: 'Hornear a 180°C por 35-40 min. Barnizar con huevo y melao de papelón en los últimos 10 min.',
+          items: [
+            { ingId: 'ing-1', qty: 1000, unit: 'g' },
+            { ingId: 'ing-2', qty: 800, unit: 'g' },
+            { ingId: 'ing-3', qty: 200, unit: 'g' },
+            { ingId: 'ing-4', qty: 150, unit: 'g' },
+            { ingId: 'ing-5', qty: 150, unit: 'g' },
+            { ingId: 'ing-6', qty: 120, unit: 'g' },
+            { ingId: 'ing-7', qty: 3, unit: 'und' },
+            { ingId: 'ing-8', qty: 15, unit: 'g' },
+            { ingId: 'ing-9', qty: 100, unit: 'g' },
+            { ingId: 'ing-12', qty: 20, unit: 'g' }
+          ]
+        },
+        {
+          id: 'rec-2',
+          name: 'Besitos de Coco con Papelón',
+          yield: 24,
+          overheadPct: 15,
+          retailMarginPct: 80,
+          wholesaleMarginPct: 45,
+          notes: 'Derretir el papelón con un toque de agua, canela y clavo. Hornear a 175°C por 18-20 min.',
+          items: [
+            { ingId: 'ing-1', qty: 500, unit: 'g' },
+            { ingId: 'ing-10', qty: 250, unit: 'g' },
+            { ingId: 'ing-9', qty: 300, unit: 'g' },
+            { ingId: 'ing-6', qty: 100, unit: 'g' },
+            { ingId: 'ing-7', qty: 2, unit: 'und' },
+            { ingId: 'ing-12', qty: 15, unit: 'g' }
+          ]
+        }
+      ]
+    };
+
+    let state = structuredClone(DEFAULT_STATE);
+    let isInitialLoad = true;
+
+    async function saveToCloud() {
+      const badge = document.getElementById('syncBadge');
+      badge.textContent = 'Guardando...';
+      badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-white font-semibold';
+      try {
+        await setDoc(docRef, state);
+        badge.textContent = '☁️ Sincronizado';
+        badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-semibold';
+      } catch (err) {
+        console.error(err);
+        badge.textContent = '⚠️ Error Nube';
+        badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-red-600 text-white font-semibold';
+      }
+    }
+
+    onSnapshot(docRef, async (docSnap) => {
+      const badge = document.getElementById('syncBadge');
+      if (docSnap.exists()) {
+        state = docSnap.data();
+        document.getElementById('bcvRateInput').value = state.bcvRate.toFixed(2);
+        renderAll();
+        badge.textContent = '☁️ Sincronizado';
+        badge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-semibold';
+        if (isInitialLoad) {
+          isInitialLoad = false;
+          fetchBCVRate(false);
+        }
+      } else {
+        await saveToCloud();
+        renderAll();
+      }
+    }, (error) => {
+      console.error("Error conectando a Firestore:", error);
+      document.getElementById('syncBadge').textContent = '⚠️ Revisa reglas Firestore';
+      renderAll();
+    });
+
+    window.fetchBCVRate = async function(manualTrigger = false) {
+      const statusEl = document.getElementById('bcvStatus');
+      const inputEl = document.getElementById('bcvRateInput');
+      statusEl.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
+      try {
+        const res = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
+        if (!res.ok) throw new Error('Error API');
+        const data = await res.json();
+        const rate = parseFloat(data.promedio || data.venta);
+        if (rate && !isNaN(rate) && rate !== state.bcvRate) {
+          state.bcvRate = rate;
+          inputEl.value = rate.toFixed(2);
+          await saveToCloud();
+          renderAll();
+        }
+        statusEl.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+      } catch (e) {
+        statusEl.className = 'inline-block w-2 h-2 rounded-full bg-red-400';
+        if (manualTrigger) alert('No se pudo conectar con BCV. Puedes escribir la tasa manualmente.');
+      }
+    };
+
+    document.getElementById('bcvRateInput').addEventListener('change', async (e) => {
+      const val = parseFloat(e.target.value);
+      if (val > 0) {
+        state.bcvRate = val;
+        await saveToCloud();
+        renderAll();
+      }
+    });
+
+    window.switchTab = function(tab) {
+      ['recetas', 'inventario', 'conversor'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tab-${t}`).classList.toggle('tab-active', t === tab);
+      });
+    };
+
+    const fmtUSD = (n) => `$${Number(n || 0).toFixed(2)}`;
+    const fmtBs = (usd) => `Bs. ${(Number(usd || 0) * state.bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    function getRecipeItemCost(item) {
+      const ing = state.ingredients.find(i => i.id === item.ingId);
+      if (!ing) return 0;
+      if (ing.unit === 'und') return item.qty * ing.cost;
+      const factor = (item.unit === 'g' || item.unit === 'ml') ? (item.qty / 1000) : item.qty;
+      return factor * ing.cost;
+    }
+
+    function calculateRecipeMetrics(rec) {
+      const rawCost = rec.items.reduce((acc, item) => acc + getRecipeItemCost(item), 0);
+      const overheadCost = rawCost * ((rec.overheadPct || 0) / 100);
+      const totalBatchCost = rawCost + overheadCost;
+      const unitCost = totalBatchCost / (rec.yield || 1);
+
+      const retailUnit = unitCost * (1 + (rec.retailMarginPct || 0) / 100);
+      const wholesaleUnit = unitCost * (1 + (rec.wholesaleMarginPct || 0) / 100);
+
+      return {
+        rawCost,
+        totalBatchCost,
+        unitCost,
+        retailUnit,
+        wholesaleUnit,
+        retailProfit: retailUnit - unitCost,
+        wholesaleProfit: wholesaleUnit - unitCost
+      };
+    }
+
+    function renderRecipes() {
+      const grid = document.getElementById('recipesGrid');
+      if (!state.recipes.length) {
+        grid.innerHTML = `<div class="card p-8 text-center col-span-2 text-horno">Aún no hay recetas. Haz clic en <b>+ Nueva Receta</b>.</div>`;
+        return;
+      }
+
+      grid.innerHTML = state.recipes.map(rec => {
+        const m = calculateRecipeMetrics(rec);
+        const ingRows = rec.items.map(item => {
+          const ing = state.ingredients.find(i => i.id === item.ingId);
+          const name = ing ? ing.name : 'Ingrediente eliminado';
+          const cost = getRecipeItemCost(item);
+          return `<div class="flex justify-between text-xs py-1 border-b border-trigo/40">
+            <span>${name} <span class="text-horno">(${item.qty} ${item.unit})</span></span>
+            <span class="font-medium">${fmtUSD(cost)}</span>
+          </div>`;
+        }).join('');
+
+        return `
+        <div class="card p-5 flex flex-col justify-between space-y-4">
+          <div>
+            <div class="flex justify-between items-start gap-2">
+              <div>
+                <h3 class="font-bold text-lg text-tostado">${rec.name}</h3>
+                <span class="inline-block text-xs bg-harina text-horno font-semibold px-2.5 py-0.5 rounded-full mt-1">
+                  Rinde: ${rec.yield} ${rec.yield === 1 ? 'unidad' : 'unidades'} • Indirectos: ${rec.overheadPct}%
+                </span>
+              </div>
+              <div class="flex gap-1">
+                <button onclick="openRecipeModal('${rec.id}')" class="text-xs bg-harina hover:bg-trigo px-2.5 py-1.5 rounded-lg font-semibold">✏️</button>
+                <button onclick="deleteRecipe('${rec.id}')" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1.5 rounded-lg font-semibold">🗑️</button>
+              </div>
+            </div>
+
+            <div class="mt-3 max-h-36 overflow-y-auto pr-1">${ingRows}</div>
+            ${rec.notes ? `<p class="text-xs text-horno italic mt-2 bg-crema p-2 rounded-lg border border-trigo/60">📝 ${rec.notes}</p>` : ''}
+          </div>
+
+          <div class="space-y-3 pt-2 border-t border-trigo">
+            <div class="flex justify-between items-center text-xs bg-harina/60 p-2.5 rounded-lg">
+              <div>
+                <span class="text-horno block">Costo Lote Total:</span>
+                <strong class="text-sm text-tostado">${fmtUSD(m.totalBatchCost)}</strong> <span class="text-horno">(${fmtBs(m.totalBatchCost)})</span>
+              </div>
+              <div class="text-right">
+                <span class="text-horno block">Costo por Unidad:</span>
+                <strong class="text-sm text-tostado">${fmtUSD(m.unitCost)}</strong> <span class="text-horno">(${fmtBs(m.unitCost)})</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div class="bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
+                <div class="flex justify-between items-center">
+                  <span class="text-xs font-bold uppercase text-emerald-800">Venta Detal</span>
+                  <span class="text-[11px] bg-emerald-200 text-emerald-900 px-1.5 rounded font-bold">+${rec.retailMarginPct}%</span>
+                </div>
+                <div class="text-xl font-extrabold text-emerald-900 mt-1">${fmtUSD(m.retailUnit)}</div>
+                <div class="text-xs font-bold text-emerald-700">${fmtBs(m.retailUnit)}</div>
+                <div class="text-[11px] text-emerald-700 mt-1">Ganancia: ${fmtUSD(m.retailProfit)} / und</div>
+              </div>
+
+              <div class="bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                <div class="flex justify-between items-center">
+                  <span class="text-xs font-bold uppercase text-amber-900">Venta Mayor</span>
+                  <span class="text-[11px] bg-amber-200 text-amber-900 px-1.5 rounded font-bold">+${rec.wholesaleMarginPct}%</span>
+                </div>
+                <div class="text-xl font-extrabold text-amber-950 mt-1">${fmtUSD(m.wholesaleUnit)}</div>
+                <div class="text-xs font-bold text-amber-800">${fmtBs(m.wholesaleUnit)}</div>
+                <div class="text-[11px] text-amber-800 mt-1">Ganancia: ${fmtUSD(m.wholesaleProfit)} / und</div>
+              </div>
+            </div>
+
+            <button onclick="produceBatch('${rec.id}')" class="w-full py-2 bg-tostado hover:bg-papelon text-crema text-xs font-bold rounded-xl transition flex items-center justify-center gap-2">
+              🔥 Registrar Producción (Descontar del Inventario)
+            </button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    window.produceBatch = async function(recId) {
+      const rec = state.recipes.find(r => r.id === recId);
+      if (!rec) return;
+      const batches = parseFloat(prompt(`¿Cuántos lotes de "${rec.name}" prepararon? (1 lote = ${rec.yield} unidades)`, "1"));
+      if (!batches || batches <= 0) return;
+
+      rec.items.forEach(item => {
+        const ing = state.ingredients.find(i => i.id === item.ingId);
+        if (ing) {
+          const deduct = (ing.unit === 'und') ? (item.qty * batches) : ((item.unit === 'g' || item.unit === 'ml') ? (item.qty / 1000) * batches : item.qty * batches);
+          ing.stock = Math.max(0, +(ing.stock - deduct).toFixed(3));
+        }
+      });
+
+      await saveToCloud();
+      renderAll();
+      alert(`¡Producción descontada y actualizada en la nube!`);
+    };
+
+    function renderInventory() {
+      const tbody = document.getElementById('inventoryTableBody');
+      tbody.innerHTML = state.ingredients.map(ing => {
+        const low = ing.stock <= ing.minStock;
+        return `
+        <tr class="hover:bg-crema/70 transition">
+          <td class="p-3 font-semibold text-tostado">${ing.name}</td>
+          <td class="p-3">
+            <span class="px-2.5 py-1 rounded-full text-xs font-bold ${low ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}">
+              ${ing.stock} ${ing.unit} ${low ? '⚠️ Bajo' : ''}
+            </span>
+          </td>
+          <td class="p-3 font-bold">${fmtUSD(ing.cost)} <span class="text-xs font-normal text-horno">/ ${ing.unit}</span></td>
+          <td class="p-3 text-horno font-medium">${fmtBs(ing.cost)}</td>
+          <td class="p-3 text-right space-x-1">
+            <button onclick="openIngredientModal('${ing.id}')" class="px-2.5 py-1 bg-harina hover:bg-trigo rounded-lg text-xs font-semibold">Editar</button>
+            <button onclick="deleteIngredient('${ing.id}')" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-xs font-semibold">Eliminar</button>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    window.openIngredientModal = function(id = null) {
+      document.getElementById('ingredientModal').classList.remove('hidden');
+      document.getElementById('ingredientModal').classList.add('flex');
+      if (id) {
+        const ing = state.ingredients.find(i => i.id === id);
+        document.getElementById('ingModalTitle').textContent = 'Editar Ingrediente';
+        document.getElementById('ingId').value = ing.id;
+        document.getElementById('ingName').value = ing.name;
+        document.getElementById('ingUnit').value = ing.unit;
+        document.getElementById('ingStock').value = ing.stock;
+        document.getElementById('ingCost').value = ing.cost;
+        document.getElementById('ingMinStock').value = ing.minStock;
+      } else {
+        document.getElementById('ingModalTitle').textContent = 'Nuevo Ingrediente';
+        document.getElementById('ingId').value = '';
+        document.getElementById('ingName').value = '';
+        document.getElementById('ingUnit').value = 'kg';
+        document.getElementById('ingStock').value = '';
+        document.getElementById('ingCost').value = '';
+        document.getElementById('ingMinStock').value = '1';
+      }
+    };
+
+    window.closeIngredientModal = function() {
+      document.getElementById('ingredientModal').classList.add('hidden');
+      document.getElementById('ingredientModal').classList.remove('flex');
+    };
+
+    window.saveIngredient = async function() {
+      const id = document.getElementById('ingId').value;
+      const name = document.getElementById('ingName').value.trim();
+      const unit = document.getElementById('ingUnit').value;
+      const stock = parseFloat(document.getElementById('ingStock').value) || 0;
+      const cost = parseFloat(document.getElementById('ingCost').value) || 0;
+      const minStock = parseFloat(document.getElementById('ingMinStock').value) || 0;
+
+      if (!name) return alert('Escribe el nombre del ingrediente.');
+
+      if (id) {
+        const idx = state.ingredients.findIndex(i => i.id === id);
+        state.ingredients[idx] = { id, name, unit, stock, cost, minStock };
+      } else {
+        state.ingredients.push({ id: 'ing-' + Date.now(), name, unit, stock, cost, minStock });
+      }
+      closeIngredientModal();
+      await saveToCloud();
+      renderAll();
+    };
+
+    window.deleteIngredient = async function(id) {
+      if (!confirm('¿Eliminar este ingrediente del inventario?')) return;
+      state.ingredients = state.ingredients.filter(i => i.id !== id);
+      await saveToCloud();
+      renderAll();
+    };
+
+    window.openRecipeModal = function(id = null) {
+      document.getElementById('recipeModal').classList.remove('hidden');
+      document.getElementById('recipeModal').classList.add('flex');
+      const list = document.getElementById('recipeIngredientsList');
+      list.innerHTML = '';
+
+      if (id) {
+        const rec = state.recipes.find(r => r.id === id);
+        document.getElementById('recModalTitle').textContent = 'Editar Receta';
+        document.getElementById('recId').value = rec.id;
+        document.getElementById('recName').value = rec.name;
+        document.getElementById('recYield').value = rec.yield;
+        document.getElementById('recOverhead').value = rec.overheadPct;
+        document.getElementById('recRetailMargin').value = rec.retailMarginPct;
+        document.getElementById('recWholesaleMargin').value = rec.wholesaleMarginPct;
+        document.getElementById('recNotes').value = rec.notes || '';
+        rec.items.forEach(item => addRecipeIngredientRow(item));
+      } else {
+        document.getElementById('recModalTitle').textContent = 'Nueva Receta';
+        document.getElementById('recId').value = '';
+        document.getElementById('recName').value = '';
+        document.getElementById('recYield').value = 1;
+        document.getElementById('recOverhead').value = 15;
+        document.getElementById('recRetailMargin').value = 60;
+        document.getElementById('recWholesaleMargin').value = 35;
+        document.getElementById('recNotes').value = '';
+        addRecipeIngredientRow();
+      }
+    };
+
+    window.closeRecipeModal = function() {
+      document.getElementById('recipeModal').classList.add('hidden');
+      document.getElementById('recipeModal').classList.remove('flex');
+    };
+
+    window.addRecipeIngredientRow = function(item = null) {
+      const list = document.getElementById('recipeIngredientsList');
+      const row = document.createElement('div');
+      row.className = 'grid grid-cols-12 gap-2 items-center rec-ing-row';
+      const options = state.ingredients.map(ing =>
+        `<option value="${ing.id}" ${item && item.ingId === ing.id ? 'selected' : ''}>${ing.name}</option>`
+      ).join('');
+
+      row.innerHTML = `
+        <select class="col-span-6 text-xs rec-ing-select">${options}</select>
+        <input type="number" step="any" placeholder="Cant." value="${item ? item.qty : ''}" class="col-span-3 text-xs rec-ing-qty" />
+        <select class="col-span-2 text-xs rec-ing-unit">
+          <option value="g" ${item && item.unit === 'g' ? 'selected' : ''}>g</option>
+          <option value="kg" ${item && item.unit === 'kg' ? 'selected' : ''}>kg</option>
+          <option value="ml" ${item && item.unit === 'ml' ? 'selected' : ''}>ml</option>
+          <option value="und" ${item && item.unit === 'und' ? 'selected' : ''}>und</option>
+        </select>
+        <button type="button" onclick="this.parentElement.remove()" class="col-span-1 text-red-600 font-bold text-center">✕</button>
+      `;
+      list.appendChild(row);
+    };
+
+    window.saveRecipe = async function() {
+      const id = document.getElementById('recId').value;
+      const name = document.getElementById('recName').value.trim();
+      const yieldVal = parseInt(document.getElementById('recYield').value) || 1;
+      const overheadPct = parseFloat(document.getElementById('recOverhead').value) || 0;
+      const retailMarginPct = parseFloat(document.getElementById('recRetailMargin').value) || 0;
+      const wholesaleMarginPct = parseFloat(document.getElementById('recWholesaleMargin').value) || 0;
+      const notes = document.getElementById('recNotes').value.trim();
+
+      if (!name) return alert('Escribe el nombre de la receta.');
+
+      const items = [];
+      document.querySelectorAll('.rec-ing-row').forEach(row => {
+        const ingId = row.querySelector('.rec-ing-select').value;
+        const qty = parseFloat(row.querySelector('.rec-ing-qty').value);
+        const unit = row.querySelector('.rec-ing-unit').value;
+        if (ingId && qty > 0) items.push({ ingId, qty, unit });
+      });
+
+      if (!items.length) return alert('Agrega al menos un ingrediente con cantidad.');
+
+      const recipeObj = {
+        id: id || 'rec-' + Date.now(),
+        name,
+        yield: yieldVal,
+        overheadPct,
+        retailMarginPct,
+        wholesaleMarginPct,
+        notes,
+        items
+      };
+
+      if (id) {
+        const idx = state.recipes.findIndex(r => r.id === id);
+        state.recipes[idx] = recipeObj;
+      } else {
+        state.recipes.push(recipeObj);
+      }
+
+      closeRecipeModal();
+      await saveToCloud();
+      renderAll();
+    };
+
+    window.deleteRecipe = async function(id) {
+      if (!confirm('¿Eliminar esta receta?')) return;
+      state.recipes = state.recipes.filter(r => r.id !== id);
+      await saveToCloud();
+      renderAll();
+    };
+
+    function initConverter() {
+      const sel = document.getElementById('convIngredient');
+      sel.innerHTML = DENSITIES.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+
+      const tbody = document.getElementById('quickRefTable');
+      tbody.innerHTML = DENSITIES.map(d => `
+        <tr>
+          <td class="p-2.5 font-semibold">${d.name}</td>
+          <td class="p-2.5">${d.cupGrams} g</td>
+          <td class="p-2.5">${(d.cupGrams / 16).toFixed(1)} g</td>
+          <td class="p-2.5">${(d.cupGrams / 48).toFixed(1)} g</td>
+        </tr>
+      `).join('');
+
+      calculateConversion();
+    }
+
+    window.calculateConversion = function() {
+      const id = document.getElementById('convIngredient').value;
+      const amount = parseFloat(document.getElementById('convAmount').value) || 0;
+      const unit = document.getElementById('convUnit').value;
+      const item = DENSITIES.find(d => d.id === id) || DENSITIES[0];
+
+      const grams = (unit === 'kg') ? amount * 1000 : amount;
+      const cups = grams / item.cupGrams;
+      const tbsp = cups * 16;
+      const tsp = cups * 48;
+
+      const wholeCups = Math.floor(cups);
+      const remGrams = grams - (wholeCups * item.cupGrams);
+      const remTbsp = Math.round((remGrams / item.cupGrams) * 16);
+
+      let practicalText = '';
+      if (wholeCups > 0 && remTbsp > 0) practicalText = `${wholeCups} taza(s) + ${remTbsp} cda(s)`;
+      else if (wholeCups > 0) practicalText = `${wholeCups} taza(s) exactas`;
+      else practicalText = `${tbsp.toFixed(1)} cucharada(s)`;
+
+      document.getElementById('conversionResults').innerHTML = `
+        <div class="bg-white p-3 rounded-xl border border-trigo col-span-2">
+          <span class="text-xs uppercase font-bold text-horno">Combinación Práctica</span>
+          <div class="text-xl font-extrabold text-papelon mt-0.5">${practicalText}</div>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-trigo">
+          <span class="text-xs text-horno block">En Tazas (240ml)</span>
+          <strong class="text-lg text-tostado">${cups.toFixed(2)}</strong>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-trigo">
+          <span class="text-xs text-horno block">En Cucharadas (15ml)</span>
+          <strong class="text-lg text-tostado">${tbsp.toFixed(1)}</strong>
+        </div>
+        <div class="bg-white p-3 rounded-xl border border-trigo col-span-2">
+          <span class="text-xs text-horno block">En Cucharaditas (5ml)</span>
+          <strong class="text-base text-tostado">${tsp.toFixed(1)} cucharaditas</strong>
+        </div>
+      `;
+
+      document.getElementById('conversionTip').textContent = `💡 Tip de panadería: ${item.tip}`;
+    };
+
+    function renderAll() {
+      renderInventory();
+      renderRecipes();
+    }
+
+    initConverter();
+  </script>
+</body>
+</html>
